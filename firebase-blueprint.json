@@ -1,0 +1,254 @@
+{
+  "entities": {
+    "Order": {
+      "title": "Order",
+      "description": "A delivery order tracked by Barcode, status, cash amount, courier fee, and assigned courier.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Sanitized barcode identifier matching document ID.",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "st": {
+          "type": "string",
+          "description": "Current order delivery status.",
+          "enum": ["deliver", "delivered", "process", "partial", "postponed", "done", "returned", "await", "priceRej"]
+        },
+        "amt": {
+          "type": "number",
+          "description": "Cash-on-delivery order amount in IQD."
+        },
+        "fee": {
+          "type": "number",
+          "description": "Courier delivery fee in IQD."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional order note.",
+          "maxLength": 500
+        },
+        "cust": {
+          "type": "string",
+          "description": "Customer name.",
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer phone number.",
+          "maxLength": 40
+        },
+        "addr": {
+          "type": "string",
+          "description": "Customer delivery address.",
+          "maxLength": 300
+        },
+        "cid": {
+          "type": "string",
+          "description": "Assigned courier UID, pending_<inviteCode>, or empty string if unassigned.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "rc": {
+          "type": "boolean",
+          "description": "Whether the order was scanned/received by the courier."
+        },
+        "xl": {
+          "type": "boolean",
+          "description": "Whether the order originated from an Excel import."
+        },
+        "settled": {
+          "type": "boolean",
+          "description": "Whether the courier fee and cash have been settled by the manager."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last order update."
+        }
+      },
+      "required": ["code", "st", "amt", "fee", "note", "cust", "phone", "addr", "cid", "rc", "xl", "settled", "createdAt", "updatedAt"]
+    },
+    "Courier": {
+      "title": "Courier",
+      "description": "An authorized courier account bound to a verified Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the courier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the courier.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Phone number of the courier.",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google email address of the courier.",
+          "maxLength": 150
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Manager-issued activation code used to bind this account.",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this courier account is currently allowed to access the courier portal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was activated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "name", "phone", "email", "inviteCode", "active", "createdAt", "updatedAt"]
+    },
+    "CourierInvite": {
+      "title": "CourierInvite",
+      "description": "Manager-issued courier activation code used to unlock and bind a courier account.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Unique activation code matching document ID.",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Assigned courier name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Assigned courier phone number.",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional restricted Google email (lowercase). Empty allows any verified Google account with the code.",
+          "maxLength": 150
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this invite code is currently valid for redemption."
+        },
+        "claimed": {
+          "type": "boolean",
+          "description": "Whether a courier has already activated this code."
+        },
+        "claimedBy": {
+          "type": "string",
+          "description": "UID of the courier who redeemed the code, or empty string.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invite was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["code", "name", "phone", "email", "active", "claimed", "claimedBy", "createdAt", "updatedAt"]
+    },
+    "Config": {
+      "title": "Config",
+      "description": "Global fee settings controlled by the manager.",
+      "type": "object",
+      "properties": {
+        "fee": {
+          "type": "number",
+          "description": "Default courier fee per delivered order in IQD."
+        },
+        "ret": {
+          "type": "number",
+          "description": "Default courier fee per returned or partial order in IQD."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last settings update."
+        }
+      },
+      "required": ["fee", "ret", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Additional manager account record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the manager.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the manager.",
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/orders/{code}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "All delivery orders managed by admin and scoped to assigned active couriers."
+    },
+    "/couriers/{uid}": {
+      "schema": { "$ref": "#/entities/Courier" },
+      "description": "Authorized courier accounts bound to Firebase Auth UIDs."
+    },
+    "/courierInvites/{code}": {
+      "schema": { "$ref": "#/entities/CourierInvite" },
+      "description": "Manager-issued activation codes for onboarding couriers."
+    },
+    "/cfg/{docId}": {
+      "schema": { "$ref": "#/entities/Config" },
+      "description": "Global application settings (cfg/main)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Additional manager UIDs granted admin privileges."
+    }
+  }
+}

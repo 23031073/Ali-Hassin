@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>زمن للطلبات</title>
+<meta name="claude:search" content="نظام طلبات توصيل بنسختين: نسخة المدير ترى كل الطلبات وتوزعها على المندوبين وتسوّي حساباتهم، ونسخة المندوب ترى طلباته فقط، تمسح الباركود لاستلام الطلب وتغيّر حالته وترى أجرته المستحقة. عربي للموبايل.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;800&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f2f2f2;--card:#fff;--ink:#14142b;--mute:#a4a4ad;--red:#d40000;--line:#e8e8ec;--navy:#12122a;--green:#2ed699;--orange:#ff8a2e;--dred:#8b0000;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c0c16;--card:#1a1a2a;--ink:#f1f1f6;--mute:#767688;--line:#2b2b3d}}
+:root[data-theme="dark"]{--bg:#0c0c16;--card:#1a1a2a;--ink:#f1f1f6;--mute:#767688;--line:#2b2b3d}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg);color:var(--ink);font-family:Cairo,system-ui,sans-serif}
+body{max-width:520px;margin:0 auto;padding:10px 14px 130px;min-height:100vh}
+.hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;height:64px}
+.logo{background:var(--card);border-radius:10px;padding:4px 14px;text-align:center;line-height:1.1;height:100%;display:flex;flex-direction:column;justify-content:center}
+.logo b{color:var(--red);font-size:24px;font-weight:800}.logo small{font-size:10px;color:var(--ink)}
+.ics{display:flex;gap:16px;align-items:center}
+.ic{position:relative;border:0;background:none;font-size:25px;color:var(--ink);cursor:pointer;padding:2px}
+.bd{position:absolute;top:-8px;inset-inline-start:-8px;background:var(--red);color:#fff;border-radius:20px;font-size:11px;font-weight:600;padding:1px 7px;min-width:20px;text-align:center}
+.view{display:none}.view.on{display:block}
+.big{background:var(--card);border-radius:26px;padding:18px 22px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;border:0;width:100%;font:inherit;color:inherit;cursor:pointer;min-height:112px}
+.big .tx{text-align:right;flex:1}
+.big .n{font-size:68px;font-weight:800;color:var(--red);line-height:1}
+.big .l{color:var(--mute);font-size:21px}
+.big .t2{font-size:22px;color:var(--mute);margin-bottom:6px}
+.big .money{color:var(--red);font-weight:800;font-size:23px;direction:ltr;display:inline-block}
+.arrow{width:80px;height:80px;border-radius:18px;background:var(--line);display:grid;place-items:center;font-size:30px;color:var(--ink);flex:none;margin-inline-start:12px}
+.fin{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{border:0;border-radius:22px;padding:14px 18px 12px;min-height:102px;display:flex;flex-direction:column;justify-content:space-between;font:inherit;cursor:pointer;color:#fff;text-align:right;position:relative}
+.tile:active{transform:scale(.97)}
+.tile .c{font-size:50px;font-weight:300;line-height:1;text-align:left;direction:ltr}
+.tile .t{font-size:18px;font-weight:600}
+.tile .ti{position:absolute;top:12px;inset-inline-start:14px;width:42px;height:42px;border-radius:12px;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:20px}
+.tile.zero{background:var(--card)!important;color:var(--mute)}.tile.zero .ti{background:var(--bg)}
+.tile.on{outline:3px solid var(--ink);outline-offset:2px}
+.row{background:var(--card);border-radius:18px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px;cursor:pointer;border-inline-start:6px solid var(--c)}
+.row b{font-size:15px;direction:ltr;display:inline-block}.row p{font-size:12px;color:var(--mute)}.row .r{text-align:left;direction:ltr;white-space:nowrap}
+.pill{font-size:11px;color:#fff;background:var(--c);border-radius:20px;padding:2px 10px;display:inline-block;margin-top:4px}
+.empty{text-align:center;color:var(--mute);padding:26px 0;font-size:14px}
+.sec{font-size:16px;font-weight:600;margin:6px 0 10px;display:flex;justify-content:space-between;align-items:center}
+.sec button{border:0;background:none;color:var(--red);font:inherit;font-size:13px;cursor:pointer}
+.seg{display:flex;background:var(--line);border-radius:14px;padding:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:14px;padding:8px;border-radius:11px;cursor:pointer}.seg button.on{background:var(--card);color:var(--ink);font-weight:600}
+.kvs{background:var(--card);border-radius:22px;padding:6px 18px;margin-bottom:12px}
+.kv{display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}.kv:last-child{border:0}.kv span:first-child{color:var(--mute)}.kv b{direction:ltr}
+.net{font-size:20px}.net b{color:#12a874}.net b.neg{color:var(--red)}
+.fab{position:fixed;bottom:112px;inset-inline-end:max(16px,calc(50% - 244px));width:112px;height:112px;border-radius:24px;background:var(--red);color:#fff;border:0;font-size:46px;box-shadow:0 8px 20px rgba(0,0,0,.28);cursor:pointer;z-index:5}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;background:var(--card);border-radius:34px 34px 0 0;display:flex;justify-content:space-around;align-items:center;padding:12px 10px calc(14px + env(safe-area-inset-bottom,0px));box-shadow:0 -2px 18px rgba(0,0,0,.06);z-index:6}
+nav button{border:0;background:none;color:var(--mute);font-size:30px;cursor:pointer;width:68px;height:62px;border-radius:18px;display:grid;place-items:center}
+nav button.on{background:var(--line);color:var(--red)}
+nav .scan{width:112px;height:112px;border-radius:50%;background:var(--red);color:#fff;margin-top:-62px;box-shadow:0 8px 20px rgba(212,0,0,.4);font-size:48px;border:8px solid var(--bg)}
+.sheet{position:fixed;inset:0;background:rgba(10,10,25,.6);display:none;align-items:flex-end;justify-content:center;z-index:20}.sheet.open{display:flex}
+.panel{background:var(--card);width:100%;max-width:520px;border-radius:26px 26px 0 0;padding:18px 18px calc(20px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto}
+.panel h3{font-size:18px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+.panel h3 button{border:0;background:var(--line);color:var(--ink);width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
+input{width:100%;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:14px;padding:12px 14px;font:inherit;font-size:16px;margin-bottom:10px}input:focus{outline:none;border-color:var(--red)}
+label{font-size:13px;color:var(--mute);display:block;margin-bottom:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{border:0;border-radius:14px;padding:13px;font:inherit;font-weight:600;font-size:15px;cursor:pointer;background:var(--red);color:#fff;width:100%}.btn.alt{background:var(--line);color:var(--ink)}
+.hint{font-size:12px;color:var(--mute);margin:0 0 10px}
+.cnt{background:var(--line);border-radius:14px;padding:8px 14px;margin-bottom:10px;display:flex;justify-content:space-between;font-size:14px}.cnt b{color:var(--red)}
+.st{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 12px}
+.st button{border:0;border-radius:12px;padding:10px 6px;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;background:var(--c)}.st button.cur{outline:3px solid var(--ink);outline-offset:2px}
+.toast{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:30px;font-size:14px;z-index:40;display:none;max-width:90%;text-align:center}
+.gate{background:var(--card);border-radius:22px;padding:24px;text-align:center;margin:30px 0;color:var(--mute)}
+.role{font-size:11px;background:var(--red);color:#fff;border-radius:20px;padding:1px 9px;display:inline-block;margin-top:3px}
+.cc{background:var(--card);border-radius:22px;padding:14px 16px;margin-bottom:10px}.cc h4{font-size:16px;margin-bottom:8px;display:flex;justify-content:space-between}
+.cc .m{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px;color:var(--mute);margin-bottom:10px}.cc .m b{color:var(--ink);direction:ltr;display:inline-block}
+select{width:100%;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:14px;padding:11px;font:inherit;font-size:15px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="hdr">
+<div class="ics"><button class="ic" onclick="tab('orders')" aria-label="الطلبات">🔔<span class="bd" id="bTotal">0</span></button>
+<button class="ic" onclick="setF('deliver')" aria-label="قيد التسليم">📦</button>
+<button class="ic" id="swb" onclick="swap()" aria-label="تبديل النسخة" hidden>👁</button></div>
+<div class="logo"><b style="font-size:21px">زمن للطلبات</b><small id="roleL">…</small></div></div>
+<div class="gate" id="gate" hidden>سجّل الدخول بحساب Claude وافتح الرابط لاستخدام النظام.</div>
+
+<div id="v-home" class="view on">
+<button class="big" onclick="setF('deliver')"><div class="arrow">↖</div><div class="tx"><div class="n" id="nDeliver">0</div><div class="l" id="lDeliver">قيد التسليم</div></div></button>
+<button class="big" onclick="tab(mode==='manager'?'cour':'fin')"><div class="arrow">↖</div><div class="tx"><div class="t2">القسم المالي</div><div class="fin"><span class="money" id="due">0 IQD</span><span class="l" style="font-size:17px" id="dueL">المبالغ المستحقة</span></div></div></button>
+<button class="big" id="bPend" onclick="setF('unscanned')" style="min-height:76px;background:#ff8a2e;color:#fff" hidden><div class="tx"><div class="l" style="color:#fff;font-size:18px"><b id="nPend" style="font-size:30px">0</b> &nbsp;طلب لم يُمسح بعد</div></div></button>
+<div class="grid" id="grid"></div></div>
+
+<div id="v-orders" class="view">
+<div class="sec"><span id="lt">كل الطلبات</span><button id="clr" onclick="setF('')" hidden>عرض الكل</button></div>
+<select id="cf" onchange="cf=this.value;render()" hidden></select><div id="list"></div></div>
+
+<div id="v-fin" class="view"><div class="sec">ملخصي المالي</div>
+<div class="kvs"><div class="kv net"><span>أجرتي المستحقة</span><b id="mDue">0</b></div><div class="kv"><span>طلبات واصلة غير مسوّاة</span><b id="mN">0</b></div><div class="kv"><span>مبالغ محصّلة عليّ تسليمها للشركة</span><b id="mColl">0</b></div><div class="kv"><span>أجور سُوّيت لي</span><b id="mSet">0</b></div></div></div>
+
+<div id="v-cour" class="view"><div class="sec">الإعدادات</div>
+<div class="kvs" style="padding:16px 18px"><label>أجرة المندوب لكل طلب واصل (IQD)</label><input id="sFee" inputmode="numeric">
+<label>أجرة المندوب عن الراجع (IQD)</label><input id="sRet" inputmode="numeric"><button class="btn" onclick="saveCfg()">حفظ</button>
+<p class="hint" style="margin-top:10px">نسخة المندوبين: أرسل لهم رابط هذه الصفحة نفسه بعد مشاركته معهم من زر المشاركة. من يفتحه بصلاحية تعديل يرى نسخة المدير، وغيره يرى نسخة المندوب.</p></div>
+<div class="sec">المناديب</div><button class="btn alt" style="margin-bottom:10px" onclick="openImp('')">رفع إكسل بدون مندوب (توزّعه لاحقاً)</button><div id="cList"></div></div>
+
+<button class="fab" id="fab" onclick="openSearch()" aria-label="بحث">⌕</button>
+<nav id="nav"></nav>
+
+<div class="sheet" id="sScan"><div class="panel"><h3>مسح الطلبات<button onclick="closeAll()">✕</button></h3>
+<div id="reader" style="width:100%;border-radius:16px;overflow:hidden;margin-bottom:8px"></div><div id="rd2" hidden></div>
+<label class="btn alt" style="display:block;text-align:center;margin-bottom:10px;cursor:pointer;color:var(--ink);font-size:15px">📷 صوّر الباركود بكاميرا الهاتف<input type="file" accept="image/*" capture="environment" id="phIn" hidden></label>
+<div class="cnt"><span>تمت في هذه الجلسة</span><b id="sc">0</b></div><p class="hint" id="scanMsg"></p>
+<input id="scanIn" placeholder="أو اكتب رقم الباركود ثم Enter" autocomplete="off"><button class="btn" onclick="manualScan()">إضافة الطلب</button><div id="sessList" style="margin-top:12px"></div></div></div>
+<div class="sheet" id="sSearch"><div class="panel"><h3>بحث عن طلب<button onclick="closeAll()">✕</button></h3><input id="q" placeholder="رقم الباركود أو الملاحظة" oninput="doSearch()" autocomplete="off"><div id="res"></div></div></div>
+<div class="sheet" id="sOrder"><div class="panel" id="oPanel"></div></div>
+<div class="sheet" id="sImp"><div class="panel"><h3 id="impT">رفع إكسل<button onclick="closeAll()">✕</button></h3>
+<label class="btn alt" style="display:block;text-align:center;cursor:pointer;color:var(--ink);font-size:15px;margin-bottom:6px">📄 اختر ملف إكسل<input type="file" id="xlIn" accept=".xlsx,.xls,.csv" hidden></label>
+<p class="hint">السطر الأول عناوين الأعمدة. يفضّل أن يكون عمود الباركود بصيغة نص حتى لا تتحول الأرقام الطويلة.</p>
+<div id="impMap" hidden><p class="hint" id="impInfo"></p>
+<label>عمود الباركود (إجباري)</label><select id="mCode"></select>
+<label>عمود المبلغ</label><select id="mAmt"></select>
+<label>عمود اسم الزبون</label><select id="mName"></select>
+<label>عمود الهاتف</label><select id="mPhone"></select>
+<label>عمود العنوان</label><select id="mAddr"></select>
+<button class="btn" id="impGo" onclick="doImport()">استيراد الطلبات</button></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* طبقة تخزين محلية: تعمل على جهاز واحد فقط (localStorage). للربط بين عدة أجهزة يلزم قاعدة بيانات خارجية. */
+(function(){
+const K='orders_db_v1';let store={};try{store=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
+const subs=[];const save=()=>{try{localStorage.setItem(K,JSON.stringify(store))}catch(e){}};
+const notify=()=>subs.slice().forEach(f=>f());
+const snapDoc=p=>({exists:p in store,id:p.split('/').pop(),data:()=>store[p]});
+const sub=f=>{subs.push(f);f();return()=>{const i=subs.indexOf(f);if(i>=0)subs.splice(i,1)}};
+const db={
+doc:p=>({get:async()=>snapDoc(p),set:async d=>{store[p]=d;save();notify()},update:async d=>{store[p]=Object.assign({},store[p],d);save();notify()},delete:async()=>{delete store[p];save();notify()},onSnapshot:cb=>sub(()=>cb(snapDoc(p)))}),
+collection:c=>({onSnapshot:cb=>sub(()=>cb({docs:Object.keys(store).filter(k=>k.startsWith(c+'/')&&k.split('/').length===2).map(snapDoc)}))})};
+const user={id:async()=>'me',canEdit:async()=>true,profiles:async ids=>Object.fromEntries(ids.map(i=>[i,{name:i==='me'?'أنا':'مندوب'}]))};
+addEventListener('storage',e=>{if(e.key===K){try{store=JSON.parse(e.newValue||'{}')}catch(_){store={}}notify()}});
+window.claude={use:async n=>n==='db'?db:n==='user'?user:null};
+})();
+</script>
+<script>
+const ST=[
+{k:'delivered',t:'واصلة',c:'#2ed699',i:'📦'},{k:'process',t:'قيد المعالجة',c:'#12122a',i:'◔'},
+{k:'partial',t:'راجع جزئي',c:'#6b4de6',i:'↷'},{k:'postponed',t:'مؤجلة',c:'#ff8a2e',i:'⏳'},
+{k:'done',t:'تمت المعالجة',c:'#4a6572',i:'🗃'},{k:'returned',t:'راجع مؤكد',c:'#8b0000',i:'↷'},
+{k:'await',t:'بإنتظار موافقة التسليم',c:'#ff8a2e',i:'◔'},{k:'priceRej',t:'تغيير سعر مرفوض',c:'#a1306e',i:'⌕'}];
+const ALL=[{k:'deliver',t:'قيد التسليم',c:'#d40000'}].concat(ST);
+const S=Object.fromEntries(ALL.map(s=>[s.k,s]));S.unscanned={k:'unscanned',t:'لم تُمسح بعد',c:'#ff8a2e'};
+let db,user,me=null,isEd=false,O=[],C=[],cfg={fee:3000,ret:0},names={},mode='courier',tabName='home',filter='',cf='',cur=null,qr=null,last={c:'',t:0},sess=[];
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n||0).toLocaleString('en-US');
+const num=v=>Number(String(v).replace(/[^\d]/g,''))||0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nm=id=>id?(names[id]||'مندوب'):'غير موزّع';
+const ref=c=>db.doc('orders/'+c);
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2400)}
+function dueOf(o){if(o.settled)return 0;return o.st==='delivered'?(o.fee||0):(o.st==='returned'||o.st==='partial')?(cfg.ret||0):0}
+function base(){return mode==='manager'?O:O.filter(o=>o.cid===me)}
+async function loadNames(ids){ids=ids.filter(Boolean);if(!ids.length)return;try{const ps=await user.profiles(ids);ids.forEach(i=>{names[i]=(ps[i]&&ps[i].name)||'مندوب'})}catch(e){}}
+async function init(){
+const cl=window.claude;if(!cl){$('gate').hidden=false;return}
+user=await cl.use('user');db=await cl.use('db');
+if(!db||!user){$('gate').hidden=false;return}
+me=await user.id();isEd=await user.canEdit();setMode();
+db.doc('cfg/main').onSnapshot(s=>{if(s.exists)cfg=Object.assign(cfg,s.data());render()});
+db.collection('orders').onSnapshot(s=>{O=s.docs.map(d=>d.data());render()},()=>toast('تعذّر تحميل الطلبات'));
+db.collection('couriers').onSnapshot(async s=>{C=s.docs.map(d=>d.id);await loadNames(C);render()});
+if(!isEd){try{const r=db.doc('couriers/'+me);const s=await r.get();if(!s.exists)await r.set({at:Date.now()})}catch(e){}}
+addEventListener('hashchange',()=>{setMode();render()});
+setTimeout(()=>{if(!O.length&&!me)$('gate').hidden=false},10000)}
+function setMode(){mode=(location.hash==='#courier')?'courier':(isEd?'manager':'courier');
+$('swb').hidden=!isEd;$('roleL').innerHTML=mode==='manager'?'<span class="role">نسخة المدير</span>':'<span class="role">نسخة المندوب</span>';
+$('nav').innerHTML=(mode==='manager'
+?'<button data-t="cour" onclick="tab(\'cour\')">◉</button><button data-t="orders" onclick="tab(\'orders\')">▤</button>'
+:'<button data-t="fin" onclick="tab(\'fin\')">▭</button><button data-t="orders" onclick="tab(\'orders\')">▤</button>')
++'<button class="scan" onclick="openScan()" aria-label="مسح باركود">▦</button><button data-t="home" onclick="tab(\'home\')">⌂</button>';
+tab('home')}
+function swap(){location.hash=location.hash==='#courier'?'':'courier'}
+function tab(t){tabName=t;if(t!=='orders')filter='';
+document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+t));
+document.querySelectorAll('#nav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+$('fab').style.display=(t==='home'||t==='orders')?'':'none';
+if(t==='cour'){$('sFee').value=cfg.fee;$('sRet').value=cfg.ret}render();scrollTo(0,0)}
+function setF(k){filter=k;tab('orders');filter=k;render()}
+function render(){if(!db)return;const B=base();const cnt=k=>B.filter(o=>o.st===k&&o.rc!==false).length;
+$('bTotal').textContent=B.length;const pn=B.filter(o=>o.rc===false).length;$('bPend').hidden=!pn;$('nPend').textContent=pn;$('nDeliver').textContent=cnt('deliver');
+$('lDeliver').textContent=mode==='manager'?'قيد التسليم (كل المناديب)':'قيد التسليم';
+$('due').textContent=fmt(B.reduce((a,o)=>a+dueOf(o),0))+' IQD';
+$('dueL').textContent=mode==='manager'?'مستحقات المناديب':'أجرتي المستحقة';
+$('grid').innerHTML=ST.map(s=>{const n=cnt(s.k);return `<button class="tile ${n?'':'zero'}" style="background:${s.c}" onclick="setF('${s.k}')"><span class="ti">${s.i}</span><span class="c">${n}</span><span class="t">${s.t}</span></button>`}).join('');
+let L=filter==='unscanned'?B.filter(o=>o.rc===false):filter?B.filter(o=>o.st===filter&&o.rc!==false):B;
+const sel=$('cf');sel.hidden=mode!=='manager';
+if(mode==='manager'){const ids=[...new Set(C.concat(O.map(o=>o.cid)).filter(Boolean))];const v=cf;sel.innerHTML='<option value="">كل المناديب</option><option value="_none">غير موزّع</option>'+ids.map(i=>`<option value="${esc(i)}">${esc(nm(i))}</option>`).join('');sel.value=v;
+if(cf)L=L.filter(o=>cf==='_none'?!o.cid:o.cid===cf)}
+L=L.slice().sort((a,b)=>b.at-a.at).slice(0,300);
+$('lt').textContent=filter?S[filter].t:'كل الطلبات';$('clr').hidden=!filter;
+$('list').innerHTML=L.length?L.map(rowH).join(''):'<div class="empty">لا توجد طلبات. اضغط زر الباركود الأحمر لإضافة طلب.</div>';
+const M=O.filter(o=>o.cid===me),U=M.filter(o=>!o.settled);
+$('mDue').textContent=fmt(M.reduce((a,o)=>a+dueOf(o),0))+' IQD';
+$('mN').textContent=U.filter(o=>o.st==='delivered').length;
+$('mColl').textContent=fmt(U.filter(o=>o.st==='delivered').reduce((a,o)=>a+(o.amt||0),0))+' IQD';
+$('mSet').textContent=fmt(M.filter(o=>o.settled&&o.st==='delivered').reduce((a,o)=>a+(o.fee||0),0))+' IQD';
+if(mode==='manager')drawC()}
+function rowH(o){const s=S[o.st];return `<div class="row" style="--c:${s.c}" onclick="openOrder('${esc(o.code)}')"><div><b>#${esc(o.code)}</b><p>${esc(o.cust||o.note||'')}${mode==='manager'?' · '+esc(nm(o.cid)):''}${mode==='manager'&&o.xl===false?' · خارج الإكسل':''}</p><span class="pill" style="--c:${o.rc===false?'#ff8a2e':s.c}">${o.rc===false?'لم تُمسح':s.t}${o.settled?' ✓ سُوّي':''}</span></div><div class="r"><b>${fmt(o.amt)}</b><p>أجرة ${fmt(o.fee)}</p></div></div>`}
+function drawC(){const ids=[...new Set(C.concat(O.map(o=>o.cid)).filter(Boolean))];
+$('cList').innerHTML=ids.length?ids.map(id=>{const M=O.filter(o=>o.cid===id),U=M.filter(o=>!o.settled&&o.st==='delivered');
+return `<div class="cc"><h4><span>${esc(nm(id))}</span><span class="pill" style="--c:#d40000">${M.filter(o=>o.st==='deliver').length} قيد التسليم</span></h4>
+<div class="m"><span>كل الطلبات: <b>${M.length}</b></span><span>واصلة غير مسوّاة: <b>${U.length}</b></span><span>مبالغ عنده: <b>${fmt(U.reduce((a,o)=>a+(o.amt||0),0))}</b></span><span>أجرته المستحقة: <b>${fmt(M.reduce((a,o)=>a+dueOf(o),0))}</b></span></div>
+<div class="m"><span>في الإكسل: <b>${M.filter(o=>o.xl).length}</b></span><span>لم تُمسح: <b>${M.filter(o=>o.rc===false).length}</b></span></div><div class="two"><button class="btn" data-id="${esc(id)}" onclick="openImp(this.dataset.id)">رفع إكسل</button><button class="btn alt" data-id="${esc(id)}" onclick="cf=this.dataset.id;setF('unscanned')">غير الممسوحة</button></div><button class="btn alt" style="margin-top:8px" data-id="${esc(id)}" onclick="settle(this)">تسوية حسابه</button></div>`}).join(''):'<div class="empty">لم ينضم أي مندوب بعد. شارك الرابط معهم.</div>'}
+let sc_=null;async function settle(b){const id=b.dataset.id;if(sc_!==id){sc_=id;b.textContent='اضغط مرة ثانية للتأكيد';setTimeout(()=>{sc_=null;drawC()},3000);return}sc_=null;
+const T=O.filter(o=>o.cid===id&&!o.settled&&(dueOf(o)>0||o.st==='delivered'));
+try{for(const o of T)await ref(o.code).update({settled:true});toast('تمت التسوية ('+T.length+' طلب)')}catch(e){toast('تعذّرت التسوية')}}
+async function saveCfg(){try{await db.doc('cfg/main').set({fee:num($('sFee').value),ret:num($('sRet').value)});toast('تم الحفظ')}catch(e){toast('لا تملك صلاحية التعديل')}}
+/* order sheet */
+function openOrder(code){const o=O.find(x=>x.code===code);if(!o)return;cur=o;const mgr=mode==='manager',mine=o.cid===me,can=mgr||mine;
+const opts=mgr?'<label>المندوب</label><select id="oCid"><option value="">غير موزّع</option>'+[...new Set(C.concat([o.cid]).filter(Boolean))].map(i=>`<option value="${esc(i)}" ${i===o.cid?'selected':''}>${esc(nm(i))}</option>`).join('')+'</select>':'';
+$('oPanel').innerHTML=`<h3>طلب #${esc(o.code)}<button onclick="closeAll()">✕</button></h3>`+(o.cust||o.phone||o.addr?`<div class="kvs">${o.cust?`<div class="kv"><span>الزبون</span><b style="direction:rtl">${esc(o.cust)}</b></div>`:''}${o.phone?`<div class="kv"><span>الهاتف</span><b>${esc(o.phone)}</b></div>`:''}${o.addr?`<div class="kv"><span>العنوان</span><b style="direction:rtl">${esc(o.addr)}</b></div>`:''}</div>`:'')+
+(!mgr&&!o.cid?'<button class="btn" onclick="take()">استلام هذا الطلب</button>':!can?'<p class="hint">هذا الطلب مع مندوب آخر.</p>':
+`<label>الحالة</label><div class="st">${ALL.map(s=>`<button style="--c:${s.c}" class="${o.st===s.k?'cur':''}" onclick="setSt('${s.k}')">${s.t}</button>`).join('')}</div>${opts}
+<div class="two"><div><label>مبلغ الطلب</label><input id="oAmt" inputmode="numeric" value="${o.amt||''}"></div><div><label>أجرة المندوب</label><input id="oFee" inputmode="numeric" value="${o.fee||0}" ${mgr?'':'readonly'}></div></div>
+<label>ملاحظة</label><input id="oNote" value="${esc(o.note)}"><button class="btn" onclick="saveOrder()">حفظ</button>`+
+(mgr?'<button class="btn alt" style="margin-top:8px" id="dl" onclick="delOrder()">حذف الطلب</button>':''));open_('sOrder')}
+function patch(extra){const p={amt:num($('oAmt').value),note:$('oNote').value.trim(),at:Date.now()};if(mode==='manager'){p.fee=num($('oFee').value);p.cid=$('oCid').value}return Object.assign(p,extra||{})}
+async function saveOrder(){try{await ref(cur.code).update(patch());closeAll();toast('تم الحفظ')}catch(e){toast('تعذّر الحفظ')}}
+async function setSt(k){try{await ref(cur.code).update(patch({st:k}));closeAll();toast(S[k].t)}catch(e){toast('تعذّر الحفظ')}}
+async function take(){try{await ref(cur.code).update({cid:me,rc:true,at:Date.now()});closeAll();toast('تم استلام الطلب')}catch(e){toast('تعذّر الاستلام')}}
+let dc=0;async function delOrder(){if(!dc){dc=1;$('dl').textContent='اضغط مرة ثانية للتأكيد';setTimeout(()=>dc=0,3000);return}dc=0;try{await ref(cur.code).delete();closeAll()}catch(e){toast('تعذّر الحذف')}}
+function closeAll(){stopScan();document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'))}
+function open_(id){closeAll();$(id).classList.add('open')}
+/* search */
+function openSearch(){open_('sSearch');$('q').value='';doSearch();setTimeout(()=>$('q').focus(),150)}
+function doSearch(){const q=$('q').value.trim().toLowerCase();const pool=mode==='manager'?O:O.filter(o=>o.cid===me||!o.cid);
+const r=q?pool.filter(o=>(o.code+' '+(o.note||'')).toLowerCase().includes(q)):pool.slice().sort((a,b)=>b.at-a.at).slice(0,6);
+$('res').innerHTML=r.length?r.map(rowH).join(''):'<div class="empty">لا يوجد طلب بهذا الرقم.</div>'}
+/* scan */
+function note(c,m){sess.unshift(c);$('sc').textContent=sess.length;if(navigator.vibrate)navigator.vibrate(70);toast(m);
+$('sessList').innerHTML=sess.slice(0,8).map(x=>`<div class="row" style="--c:#d40000;cursor:default"><b>#${esc(x)}</b><span class="pill">تم</span></div>`).join('')}
+async function addCode(raw){const code=String(raw).trim().replace(/[\/\s]+/g,'_');if(!code||!db)return;const ex=O.find(o=>o.code===code);
+try{
+if(ex){if(mode==='courier'){if(!ex.cid){await ref(code).update({cid:me,rc:true,at:Date.now()});note(code,'تم استلام الطلب #'+code)}else if(ex.cid!==me)toast('الطلب #'+code+' مع مندوب آخر');else if(ex.rc===false){await ref(code).update({rc:true,at:Date.now()});note(code,'تم مسح واستلام الطلب #'+code)}else toast('الطلب #'+code+' ممسوح مسبقاً')}else toast('الطلب #'+code+' مسجل مسبقاً');return}
+await ref(code).set({code,st:'deliver',amt:0,fee:cfg.fee,note:'',cid:mode==='courier'?me:'',rc:true,xl:false,at:Date.now(),settled:false});note(code,'تمت إضافة الطلب #'+code)
+}catch(e){toast('تعذّرت الإضافة، تأكد من صلاحيتك')}}
+function manualScan(){const v=$('scanIn').value;if(v)addCode(v);$('scanIn').value='';$('scanIn').focus()}
+$('scanIn').addEventListener('keydown',e=>{if(e.key==='Enter')manualScan()});
+function onCode(c){const n=Date.now();if(c===last.c&&n-last.t<3000)return;last={c,t:n};addCode(c)}
+async function openScan(){open_('sScan');sess=[];$('sc').textContent=0;$('sessList').innerHTML='';$('scanIn').value='';
+$('scanMsg').textContent=mode==='manager'?'الطلبات الممسوحة تُسجَّل غير موزّعة، وتوزّعها على المندوبين لاحقاً.':'وجّه الكاميرا نحو باركود كل طلب لاستلامه.';
+if(typeof Html5Qrcode==='undefined'){return}
+try{qr=new Html5Qrcode('reader',{useBarCodeDetectorIfSupported:true,verbose:false});
+await qr.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.85),height:Math.floor(h*.5)})},onCode,()=>{});
+}catch(e){qr=null;$('scanMsg').textContent='الكاميرا المباشرة غير متاحة هنا. اضغط «صوّر الباركود» أو افتح الرابط في المتصفح مباشرة.'}}
+function stopScan(){if(qr){const q=qr;qr=null;q.stop().then(()=>q.clear()).catch(()=>{})}}
+$('phIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+try{const q=new Html5Qrcode('rd2',{useBarCodeDetectorIfSupported:true,verbose:false});const r=await q.scanFile(f,false);try{q.clear()}catch(_){}onCode(r)}
+catch(err){toast('لم أجد باركود في الصورة. قرّب الكاميرا وأعد المحاولة')}});
+let impCid='',impRows=[],impHead=[];
+const RX={code:/باركود|barcode|وصل|رقم الطلب|code|tracking|awb|^id$/i,amt:/مبلغ|سعر|amount|price|cod|قيمة|المطلوب/i,name:/اسم|زبون|عميل|مستلم|name|customer/i,phone:/هاتف|موبايل|جوال|phone|mobile|tel/i,addr:/عنوان|منطقة|محافظة|address|area|city/i};
+const amtn=v=>Math.round(parseFloat(String(v).replace(/[^\d.\-]/g,''))||0);
+function openImp(cid){impCid=cid;$('impT').firstChild.textContent='رفع إكسل: '+(cid?nm(cid):'بدون مندوب');$('impMap').hidden=true;open_('sImp')}
+$('xlIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+if(typeof XLSX==='undefined'){toast('تعذّر تحميل قارئ الإكسل');return}
+try{const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];
+const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false}).filter(r=>r.some(c=>String(c).trim()));
+if(rows.length<2){toast('الملف فارغ');return}
+impHead=rows[0].map(String);impRows=rows.slice(1);
+const fill=(id,rx,req)=>{const s=$(id);s.innerHTML=(req?'':'<option value="-1">— بدون —</option>')+impHead.map((h,i)=>`<option value="${i}">${esc(h||'عمود '+(i+1))}</option>`).join('');const i=impHead.findIndex(h=>rx.test(h));s.value=i>=0?i:(req?0:-1)};
+fill('mCode',RX.code,1);fill('mAmt',RX.amt);fill('mName',RX.name);fill('mPhone',RX.phone);fill('mAddr',RX.addr);
+$('impInfo').textContent='تم قراءة '+impRows.length+' صف. تأكد من الأعمدة ثم استورد.';$('impMap').hidden=false
+}catch(err){toast('تعذّرت قراءة الملف')}});
+async function doImport(){const g=id=>Number($(id).value),ci=g('mCode'),ai=g('mAmt'),ni=g('mName'),pi=g('mPhone'),di=g('mAddr');
+const b=$('impGo');b.disabled=true;let add=0,skip=0;const seen=new Set(O.map(o=>o.code));const jobs=[];
+for(const r of impRows){const code=String(r[ci]??'').trim().replace(/[\/\s]+/g,'_');if(!code)continue;if(seen.has(code)){skip++;continue}seen.add(code);
+jobs.push({code,st:'deliver',amt:ai>=0?amtn(r[ai]):0,fee:cfg.fee,note:'',cust:ni>=0?String(r[ni]).trim():'',phone:pi>=0?String(r[pi]).trim():'',addr:di>=0?String(r[di]).trim():'',cid:impCid,rc:false,xl:true,settled:false,at:Date.now()})}
+try{for(let i=0;i<jobs.length;i+=10){await Promise.all(jobs.slice(i,i+10).map(o=>ref(o.code).set(o)));add=Math.min(i+10,jobs.length);b.textContent='جارٍ الاستيراد… '+add+'/'+jobs.length}
+toast('تمت إضافة '+add+' طلب'+(skip?' وتخطي '+skip+' مكرر':''));closeAll()}catch(e){toast('تعذّر الاستيراد بعد '+add+' طلب')}
+b.disabled=false;b.textContent='استيراد الطلبات'}
+init();
+</script>
+</body>
+</html>

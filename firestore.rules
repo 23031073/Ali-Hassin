@@ -1,0 +1,288 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]*$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'rozan.tuch1@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveCourier() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/couriers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/couriers/$(request.auth.uid)).data.active == true;
+    }
+
+    function isValidStatus(st) {
+      return st is string && st in [
+        'deliver',
+        'delivered',
+        'process',
+        'partial',
+        'postponed',
+        'done',
+        'returned',
+        'await',
+        'priceRej'
+      ];
+    }
+
+    function isValidCfg(data) {
+      return data.keys().hasAll(['fee', 'ret', 'updatedAt'])
+        && data.keys().hasOnly(['fee', 'ret', 'updatedAt'])
+        && data.fee is number && data.fee >= 0 && data.fee <= 1000000
+        && data.ret is number && data.ret >= 0 && data.ret <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data, adminUid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid == adminUid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 1 && data.email.size() <= 150
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCourier(data, uid) {
+      return data.keys().hasAll(['uid', 'name', 'phone', 'email', 'inviteCode', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'phone', 'email', 'inviteCode', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() <= 40
+        && data.email is string && data.email.size() <= 150 && data.email == data.email.lower()
+        && data.inviteCode is string && data.inviteCode.size() <= 32 && data.inviteCode.matches('^[a-zA-Z0-9_\\-]*$')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, code) {
+      return data.keys().hasAll(['code', 'name', 'phone', 'email', 'active', 'claimed', 'claimedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'name', 'phone', 'email', 'active', 'claimed', 'claimedBy', 'createdAt', 'updatedAt'])
+        && data.code == code
+        && data.code is string && data.code.size() >= 4 && data.code.size() <= 32 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() <= 40
+        && data.email is string && data.email.size() <= 150 && data.email == data.email.lower()
+        && data.active is bool
+        && data.claimed is bool
+        && isValidOptionalId(data.claimedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, code) {
+      return data.keys().hasAll(['code', 'st', 'amt', 'fee', 'note', 'cust', 'phone', 'addr', 'cid', 'rc', 'xl', 'settled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'st', 'amt', 'fee', 'note', 'cust', 'phone', 'addr', 'cid', 'rc', 'xl', 'settled', 'createdAt', 'updatedAt'])
+        && data.code == code
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 100 && data.code.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidStatus(data.st)
+        && data.amt is number && data.amt >= 0 && data.amt <= 100000000
+        && data.fee is number && data.fee >= 0 && data.fee <= 1000000
+        && data.note is string && data.note.size() <= 500
+        && data.cust is string && data.cust.size() <= 150
+        && data.phone is string && data.phone.size() <= 40
+        && data.addr is string && data.addr.size() <= 300
+        && isValidOptionalId(data.cid)
+        && data.rc is bool
+        && data.xl is bool
+        && data.settled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // /admins/{adminUid}
+    // ---------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerified() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdmin(incoming(), adminUid) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /cfg/{docId}
+    // ---------------------------------------------------------
+    match /cfg/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || isActiveCourier());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId)
+        && docId == 'main'
+        && isAdmin()
+        && isValidCfg(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // /courierInvites/{code}
+    // ---------------------------------------------------------
+    match /courierInvites/{code} {
+      allow get: if isValidId(code) && (
+        isAdmin()
+        || (
+          isVerified()
+          && resource != null
+          && (existing().email == '' || existing().email == request.auth.token.email.lower())
+        )
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(code)
+        && isAdmin()
+        && isValidInvite(incoming(), code)
+        && incoming().claimed == false
+        && incoming().claimedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(code) && isValidInvite(incoming(), code) && (
+        (
+          isAdmin()
+          && incoming().code == existing().code
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        )
+        || (
+          isVerified()
+          && existing().active == true
+          && existing().claimed == false
+          && (existing().email == '' || existing().email == request.auth.token.email.lower())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedBy', 'updatedAt'])
+          && incoming().claimed == true
+          && incoming().claimedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/couriers/$(request.auth.uid))
+        )
+      );
+      allow delete: if isValidId(code) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /couriers/{uid}
+    // ---------------------------------------------------------
+    match /couriers/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerified() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidCourier(incoming(), uid) && incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+        isAdmin()
+        || (
+          isVerified()
+          && request.auth.uid == uid
+          && incoming().uid == request.auth.uid
+          && incoming().email == request.auth.token.email.lower()
+          && incoming().active == true
+          && incoming().inviteCode.size() >= 4
+          && exists(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode))
+          && get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.active == true
+          && get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.claimed == false
+          && (
+            get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.email == ''
+            || get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.email == request.auth.token.email.lower()
+          )
+          && incoming().name == get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.name
+          && incoming().phone == get(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.phone
+          && getAfter(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.claimed == true
+          && getAfter(/databases/$(database)/documents/courierInvites/$(incoming().inviteCode)).data.claimedBy == request.auth.uid
+        )
+      );
+      allow update: if isValidId(uid)
+        && isValidCourier(incoming(), uid)
+        && isAdmin()
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ---------------------------------------------------------
+    // /orders/{code}
+    // ---------------------------------------------------------
+    match /orders/{code} {
+      allow get: if isValidId(code) && (
+        isAdmin()
+        || (isActiveCourier() && (existing().cid == request.auth.uid || existing().cid == ''))
+      );
+      allow list: if isAdmin() || (isActiveCourier() && resource.data.cid == request.auth.uid);
+      allow create: if isValidId(code)
+        && isValidOrder(incoming(), code)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveCourier()
+            && incoming().cid == request.auth.uid
+            && incoming().st == 'deliver'
+            && incoming().settled == false
+            && incoming().rc == true
+            && incoming().xl == false
+            && (
+              (!exists(/databases/$(database)/documents/cfg/main) && incoming().fee == 3000)
+              || (exists(/databases/$(database)/documents/cfg/main) && incoming().fee == get(/databases/$(database)/documents/cfg/main).data.fee)
+            )
+          )
+        );
+      allow update: if isValidId(code)
+        && isValidOrder(incoming(), code)
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveCourier()
+            && existing().settled == false
+            && existing().cid == ''
+            && incoming().cid == request.auth.uid
+            && incoming().rc == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cid', 'rc', 'updatedAt'])
+          )
+          || (
+            isActiveCourier()
+            && existing().settled == false
+            && existing().cid == request.auth.uid
+            && incoming().cid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['st', 'amt', 'note', 'rc', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(code) && isAdmin();
+    }
+  }
+}

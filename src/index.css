@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #ffffff;
+  --surface: #f7f7f9;
+  --card: #ffffff;
+  --ink: #14142b;
+  --mute: #66687a;
+  --line: #e7e8ee;
+  --brand: #d40000;
+  --brand-hover: #b30000;
+  --brand-soft: #fff1f1;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  min-height: 100%;
+  overflow-x: hidden;
+}
+
+.font-num {
+  font-family: 'IBM Plex Mono', 'Cairo', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe area padding for mobile bottom navigation */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d8dae5;
+  border-radius: 999px;
+}
+
+/* Subtle sheet entry transition */
+@keyframes sheetUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sheet-enter {
+  animation: sheetUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes fadeToast {
+  from {
+    transform: translate(-50%, -10px);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+
+.toast-enter {
+  animation: fadeToast 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Make html5-qrcode video responsive */
+#zaman-qr-reader video {
+  width: 100% !important;
+  height: auto !important;
+  border-radius: 14px;
+  object-fit: cover;
+}
+#zaman-qr-reader {
+  border: 0 !important;
+}
+#zaman-qr-reader img {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-enter,
+  .toast-enter {
+    animation: none;
+  }
+}

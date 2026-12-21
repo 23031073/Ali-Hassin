@@ -1,0 +1,6 @@
+{
+  "name": "زمن للطلبات",
+  "description": "نظام إدارة طلبات التوصيل بنسختين (نسخة المدير ونسخة المندوب المقفولة) مع إنشاء حسابات المناديب، مسح الباركود، استيراد الإكسل، والتسويات المالية.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
