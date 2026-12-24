@@ -20,11 +20,13 @@ import { ApiError, apiRequest, setSessionToken } from './api';
 import {
   dueOfOrder,
   FIELD_LIMITS,
+  formatDateTimeAr,
   formatIQD,
   ORDER_STATUSES,
   orderTimestampMs,
   parseNumeric,
   STATUS_MAP,
+  summarizeStatusDetail,
   UNSCANNED_META,
   type AppConfig,
   type AuthUser,
@@ -33,22 +35,31 @@ import {
   type FilterKey,
   type OrderDoc,
   type OrderStatusKey,
+  type ScanApiResponse,
+  type ScanLogDoc,
+  type ScanSource,
 } from './types';
 import { AuthGate } from './components/AuthGate';
-import { BarcodeScannerSheet } from './components/BarcodeScannerSheet';
+import { BarcodeOrderSection } from './components/BarcodeOrderSection';
+import { BarcodeLogsPanel } from './components/BarcodeLogsPanel';
 import { ExcelImportSheet } from './components/ExcelImportSheet';
-import { OrderSheet, type CourierOption } from './components/OrderSheet';
+import {
+  OrderSheet,
+  type CourierOption,
+  type OrderSavePatch,
+} from './components/OrderSheet';
 import { SearchSheet } from './components/SearchSheet';
 import { CouriersPanel } from './components/CouriersPanel';
 import { CompaniesSection } from './components/CompaniesSection';
 
-type TabName = 'home' | 'orders' | 'fin' | 'cour';
+type TabName = 'home' | 'orders' | 'scan' | 'fin' | 'cour';
 
 interface ServerDataResponse {
   cfg: AppConfig;
   orders: OrderDoc[];
   couriers: CourierDoc[];
   companies: CompanyDoc[];
+  scanLogs: ScanLogDoc[];
   managerPasscodeManagedByEnv: boolean;
 }
 
@@ -66,6 +77,7 @@ export default function App() {
   const [orders, setOrders] = useState<OrderDoc[]>([]);
   const [couriers, setCouriers] = useState<CourierDoc[]>([]);
   const [companies, setCompanies] = useState<CompanyDoc[]>([]);
+  const [scanLogs, setScanLogs] = useState<ScanLogDoc[]>([]);
   const [cfg, setCfg] = useState<AppConfig>({ fee: 3000, ret: 0, updatedAt: 0 });
   const [feeInput, setFeeInput] = useState('3000');
   const [retInput, setRetInput] = useState('0');
@@ -75,7 +87,6 @@ export default function App() {
   const [newPass, setNewPass] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
-  const [scanOpen, setScanOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<OrderDoc | null>(null);
   const [importState, setImportState] = useState<{ open: boolean; cid: string }>({
@@ -128,6 +139,7 @@ export default function App() {
       setOrders([]);
       setCouriers([]);
       setCompanies([]);
+      setScanLogs([]);
       void checkAuthStatus();
       if (notice) showToast(notice);
     },
@@ -146,6 +158,7 @@ export default function App() {
         setOrders(sorted);
         setCouriers(res.couriers);
         setCompanies(Array.isArray(res.companies) ? res.companies : []);
+        setScanLogs(Array.isArray(res.scanLogs) ? res.scanLogs : []);
         setCfg(res.cfg);
         setManagerPasscodeManagedByEnv(res.managerPasscodeManagedByEnv);
         if (syncInputs) {
@@ -255,51 +268,41 @@ export default function App() {
 
   // Mutation handlers
   const handleScanCode = async (
-    code: string
-  ): Promise<{ ok: boolean; msg: string }> => {
+    code: string,
+    source: ScanSource = 'manual'
+  ): Promise<ScanApiResponse> => {
     try {
-      const res = await apiRequest<{ ok: boolean; msg: string }>('/api/orders/scan', {
+      const res = await apiRequest<ScanApiResponse>('/api/orders/scan', {
         method: 'POST',
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, source }),
       });
       showToast(res.msg);
-      if (res.ok) await fetchData(false);
-      return { ok: res.ok, msg: res.msg };
+      await fetchData(false);
+      return res;
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'تعذّر مسح الباركود.';
       showToast(msg);
-      return { ok: false, msg };
+      return { ok: false, action: 'not_found', msg };
     }
   };
 
-  const handleSaveOrder = async (
-    order: OrderDoc,
-    patch: {
-      st?: OrderStatusKey;
-      amt: number;
-      fee?: number;
-      note: string;
-      cid?: string;
-      rc?: boolean;
-      cust?: string;
-      phone?: string;
-      addr?: string;
-    }
-  ) => {
+  const handleSaveOrder = async (order: OrderDoc, patch: OrderSavePatch) => {
     try {
       await apiRequest(`/api/orders/${encodeURIComponent(order.code)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      showToast(patch.st ? STATUS_MAP[patch.st].t : 'تم حفظ التعديلات');
+      showToast(patch.st ? `تم الحفظ: ${STATUS_MAP[patch.st]?.t || patch.st}` : 'تم حفظ التعديلات');
       await fetchData(false);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'تعذّر حفظ التعديلات');
+      const msg = error instanceof Error ? error.message : 'تعذّر حفظ التعديلات';
+      showToast(msg);
+      throw error;
     }
   };
 
   const handleClaimOrder = async (order: OrderDoc) => {
-    const res = await handleScanCode(order.code);
+    const res = await handleScanCode(order.code, 'manual');
     if (!res.ok) showToast(res.msg);
   };
 
@@ -320,6 +323,9 @@ export default function App() {
       code: string;
       amt: number;
       fee: number;
+      pieces?: number;
+      products?: string;
+      note?: string;
       cust: string;
       phone: string;
       addr: string;
@@ -344,14 +350,25 @@ export default function App() {
     const exportRows = displayedOrders.map((o) => ({
       الباركود: o.code,
       الحالة: o.rc === false ? 'لم تُمسح بعد' : STATUS_MAP[o.st]?.t || o.st,
+      'تفاصيل الحالة': summarizeStatusDetail(o),
       المندوب: resolveCourierName(o.cid),
       الزبون: o.cust || '',
       الهاتف: o.phone || '',
       العنوان: o.addr || '',
+      'عدد القطع': o.pieces ?? '',
+      'تفاصيل المنتجات': o.products || '',
       المبلغ: o.amt || 0,
+      'المبلغ الأصلي': o.originalAmt ?? o.amt ?? 0,
       الأجرة: o.fee || 0,
+      'القطع الراجعة': o.statusDetails?.returnedPieces ?? '',
+      'المبلغ المستلم': o.statusDetails?.collectedAmount ?? '',
+      'التحويل إلى': o.statusDetails?.transferTo ?? '',
       مسوّى: o.settled ? 'نعم' : 'لا',
       ملاحظة: o.note || '',
+      'أُضيف بالباركود بواسطة': o.scannedBy || '',
+      'تاريخ الإضافة بالباركود': formatDateTimeAr(o.scannedAt),
+      'آخر تحديث بواسطة': o.statusDetails?.updatedBy || '',
+      'تاريخ التحديث': formatDateTimeAr(o.statusDetails?.updatedAt ?? o.updatedAt),
     }));
     const ws = XLSX.utils.json_to_sheet(exportRows);
     const wb = XLSX.utils.book_new();
@@ -641,11 +658,15 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => setScanOpen(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-[#d40000] text-white text-xs font-semibold hover:bg-[#b30000] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => setTab('scan')}
+              className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                tab === 'scan'
+                  ? 'bg-[#b30000] text-white'
+                  : 'bg-[#d40000] text-white hover:bg-[#b30000]'
+              }`}
             >
               <ScanBarcode className="w-4 h-4" />
-              مسح باركود
+              إضافة طلب بالباركود
             </button>
             {isManager && (
               <button
@@ -722,26 +743,39 @@ export default function App() {
         {/* HOME */}
         {tab === 'home' && (
           <div className="space-y-5">
-            {isManagerView && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setImportState({ open: true, cid: '' })}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#10a37f] text-white text-sm font-semibold hover:bg-[#0d8a6c] transition-colors inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4" />
-                  رفع طلبات إكسل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab('cour')}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#f7f7f9] border border-[#e7e8ee] text-[#14142b] text-sm font-semibold hover:bg-[#e7e8ee] transition-colors inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Users className="w-4 h-4" />
-                  إدارة حسابات المناديب ({couriers.length})
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('scan');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#d40000] text-white text-sm font-bold hover:bg-[#b30000] transition-colors inline-flex items-center gap-2 cursor-pointer"
+              >
+                <ScanBarcode className="w-4 h-4" />
+                إضافة طلب بالباركود
+              </button>
+              {isManagerView && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setImportState({ open: true, cid: '' })}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#10a37f] text-white text-sm font-semibold hover:bg-[#0d8a6c] transition-colors inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    رفع طلبات إكسل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('cour')}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#f7f7f9] border border-[#e7e8ee] text-[#14142b] text-sm font-semibold hover:bg-[#e7e8ee] transition-colors inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4" />
+                    إدارة حسابات المناديب ({couriers.length})
+                  </button>
+                </>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
               <button
@@ -942,6 +976,7 @@ export default function App() {
                   const s = STATUS_MAP[o.st];
                   const statusLabel = o.rc === false ? 'لم تُمسح' : s?.t || o.st;
                   const statusColor = o.rc === false ? '#9a3412' : s?.text || '#14142b';
+                  const detailSummary = summarizeStatusDetail(o);
                   return (
                     <button
                       key={o.code}
@@ -950,7 +985,7 @@ export default function App() {
                       className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 text-right hover:bg-[#f7f7f9] transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span className="font-num font-bold text-sm text-[#14142b]" dir="ltr">
                             #{o.code}
                           </span>
@@ -963,7 +998,9 @@ export default function App() {
                         </div>
                         <div className="text-xs text-[#66687a] truncate mt-1">
                           {[
-                            o.cust || o.note || '',
+                            o.cust || '',
+                            detailSummary,
+                            !o.cust && !detailSummary ? o.note || '' : '',
                             isManagerView ? resolveCourierName(o.cid) : '',
                             isManagerView && o.xl === false ? 'خارج الإكسل' : '',
                           ]
@@ -978,6 +1015,14 @@ export default function App() {
                         >
                           {formatIQD(o.amt)}
                         </div>
+                        {o.originalAmt !== undefined && o.originalAmt !== o.amt && (
+                          <div
+                            className="font-num text-[11px] text-[#66687a] line-through tabular-nums"
+                            dir="ltr"
+                          >
+                            {formatIQD(o.originalAmt)}
+                          </div>
+                        )}
                         <div className="font-num text-xs text-[#66687a] tabular-nums" dir="ltr">
                           أجرة {formatIQD(o.fee)}
                         </div>
@@ -988,6 +1033,15 @@ export default function App() {
               )}
             </div>
           </div>
+        )}
+
+        {/* BARCODE ORDER SCANNER SECTION */}
+        {tab === 'scan' && (
+          <BarcodeOrderSection
+            isManagerView={isManagerView}
+            onScanCode={handleScanCode}
+            onOpenOrder={(o) => setSelectedOrder(o)}
+          />
         )}
 
         {/* COURIER FINANCIAL */}
@@ -1068,6 +1122,12 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            <BarcodeLogsPanel
+              orders={orders}
+              couriers={couriers}
+              scanLogs={scanLogs}
+            />
 
             <CouriersPanel
               couriers={couriers}
@@ -1161,11 +1221,16 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setScanOpen(true)}
-            className="flex flex-col items-center justify-center min-h-[48px] gap-1 text-[11px] font-semibold text-[#d40000] cursor-pointer"
+            onClick={() => {
+              setTab('scan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`flex flex-col items-center justify-center min-h-[48px] gap-1 text-[11px] font-semibold cursor-pointer ${
+              tab === 'scan' ? 'text-[#d40000]' : 'text-[#14142b]'
+            }`}
           >
             <ScanBarcode className="w-5 h-5" />
-            <span>مسح</span>
+            <span>بالباركود</span>
           </button>
 
           {isManagerView ? (
@@ -1195,13 +1260,6 @@ export default function App() {
       </nav>
 
       {/* Modals */}
-      <BarcodeScannerSheet
-        open={scanOpen}
-        isManagerView={isManagerView}
-        onClose={() => setScanOpen(false)}
-        onScanCode={handleScanCode}
-      />
-
       <SearchSheet
         open={searchOpen}
         orders={baseOrders}

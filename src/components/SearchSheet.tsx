@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { formatIQD, STATUS_MAP, type OrderDoc } from '../types';
+import { formatIQD, STATUS_MAP, summarizeStatusDetail, type OrderDoc } from '../types';
 
 interface SearchSheetProps {
   open: boolean;
@@ -36,7 +36,9 @@ export function SearchSheet({
   const filtered = q
     ? orders
         .filter((o) =>
-          `${o.code} ${o.cust} ${o.phone} ${o.addr} ${o.note}`.toLowerCase().includes(q)
+          `${o.code} ${o.cust} ${o.phone} ${o.addr} ${o.note} ${summarizeStatusDetail(o)} ${o.statusDetails?.transferTo || ''}`
+            .toLowerCase()
+            .includes(q)
         )
         .slice(0, 40)
     : orders.slice(0, 8);
@@ -100,6 +102,7 @@ export function SearchSheet({
                     <div className="text-xs text-[#66687a] truncate mt-0.5">
                       {[
                         o.cust || o.note || 'بدون اسم',
+                        summarizeStatusDetail(o),
                         isManagerView ? resolveCourierName(o.cid) : '',
                         o.rc === false ? 'لم تُمسح' : s?.t,
                       ]

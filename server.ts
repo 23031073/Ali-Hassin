@@ -21,18 +21,51 @@ if (!STORE_FILE.startsWith(DATA_DIR + path.sep)) {
 const VALID_STATUSES = new Set([
   'deliver',
   'delivered',
-  'process',
-  'partial',
   'postponed',
-  'done',
   'returned',
+  'cancelled',
+  'partial',
+  'returned_paid',
+  'transferred',
+  'process',
+  'done',
   'await',
   'priceRej',
+]);
+
+const POSTPONED_REASONS = new Set([
+  'الزبون لا يرد',
+  'الهاتف مغلق',
+  'لا يرد بعد الاتفاق',
+  'غلق الهاتف بعد الاتفاق',
+  'مؤجل إلى غداً',
+  'مؤجل ليلاً',
+  'مؤجل يوم واحد',
+  'مؤجل يومين أو ثلاثة أيام',
+  'مؤجل بسبب غربة الزبون',
+  'تم تغيير العنوان من قبل الزبون',
+]);
+
+const RETURNED_REASONS = new Set([
+  'رفض الطلب',
+  'الزبون حاضر المندوب',
+  'رقم الزبون خاطئ',
+  'رقم الزبون مكرر',
+  'راجع بسبب اختلاف السعر',
+]);
+
+const CANCELLED_REASONS = new Set([
+  'الزبون لم يطلب البضاعة',
+  'البضاعة ليست هي المطلوبة',
+  'رفض بسبب القياس',
+  'الزبون كاذب',
+  'الزبون مستلم الطلب سابقاً',
 ]);
 
 const LIMITS = {
   codeMax: 100,
   noteMax: 500,
+  productsMax: 500,
   custMax: 150,
   phoneMax: 40,
   addrMax: 300,
@@ -40,15 +73,50 @@ const LIMITS = {
   usernameMax: 40,
   passcodeMin: 4,
   passcodeMax: 64,
+  reasonMax: 200,
+  transferToMax: 250,
   amtMax: 100000000,
   feeMax: 1000000,
+  piecesMax: 10000,
 };
+
+interface StoredStatusDetails {
+  subType?: string;
+  reason?: string;
+  newAmount?: number;
+  returnedPieces?: number;
+  collectedAmount?: number;
+  transferTo?: string;
+  note?: string;
+  updatedBy: string;
+  updatedByRole: 'manager' | 'courier';
+  updatedAt: number;
+}
+
+interface StoredHistoryEntry {
+  id: string;
+  st: string;
+  subType?: string;
+  reason?: string;
+  amt?: number;
+  previousAmt?: number;
+  returnedPieces?: number;
+  collectedAmount?: number;
+  transferTo?: string;
+  note?: string;
+  updatedBy: string;
+  updatedByRole: 'manager' | 'courier';
+  updatedAt: number;
+}
 
 interface StoredOrder {
   code: string;
   st: string;
   amt: number;
+  originalAmt?: number;
   fee: number;
+  pieces?: number;
+  products?: string;
   note: string;
   cust: string;
   phone: string;
@@ -57,8 +125,27 @@ interface StoredOrder {
   rc: boolean;
   xl: boolean;
   settled: boolean;
+  addedByScan?: boolean;
+  scannedBy?: string;
+  scannedById?: string;
+  scannedAt?: number;
+  statusDetails?: StoredStatusDetails;
+  history?: StoredHistoryEntry[];
   createdAt: number;
   updatedAt: number;
+}
+
+interface StoredScanLog {
+  id: string;
+  code: string;
+  action: 'claimed' | 'received' | 'duplicate' | 'other' | 'not_found' | 'settled';
+  ok: boolean;
+  msg: string;
+  actorId: string;
+  actorName: string;
+  actorRole: 'manager' | 'courier';
+  source: 'camera' | 'scanner' | 'manual';
+  createdAt: number;
 }
 
 interface StoredCourier {
@@ -94,6 +181,7 @@ interface StoreData {
   couriers: StoredCourier[];
   orders: StoredOrder[];
   companies: StoredCompany[];
+  scanLogs: StoredScanLog[];
 }
 
 interface SessionRecord {
@@ -140,6 +228,7 @@ function defaultStore(): StoreData {
     couriers: [],
     orders: [],
     companies: [],
+    scanLogs: [],
   };
 }
 
@@ -174,6 +263,7 @@ function loadStore(): StoreData {
       couriers: Array.isArray(parsed.couriers) ? parsed.couriers : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       companies: Array.isArray(parsed.companies) ? parsed.companies : [],
+      scanLogs: Array.isArray(parsed.scanLogs) ? parsed.scanLogs : [],
     };
   } catch {
     return defaultStore();
@@ -344,8 +434,176 @@ function requireManager(req: AuthRequest, res: Response, next: NextFunction): vo
 function dueOfOrder(order: StoredOrder, cfg: StoredCfg): number {
   if (order.settled) return 0;
   if (order.st === 'delivered') return order.fee || 0;
-  if (order.st === 'returned' || order.st === 'partial') return cfg.ret || 0;
+  if (
+    order.st === 'returned' ||
+    order.st === 'partial' ||
+    order.st === 'returned_paid'
+  ) {
+    return cfg.ret || 0;
+  }
   return 0;
+}
+
+function applyDeliveryStatusUpdate(
+  order: StoredOrder,
+  body: Record<string, unknown>,
+  session: SessionRecord
+): { ok: true } | { ok: false; error: string } {
+  const now = Date.now();
+  const nextSt =
+    typeof body.st === 'string' && VALID_STATUSES.has(body.st) ? body.st : order.st;
+  const detailsRaw =
+    body.statusDetails && typeof body.statusDetails === 'object'
+      ? (body.statusDetails as Record<string, unknown>)
+      : null;
+
+  const previousAmt = order.amt;
+  const statusNote = detailsRaw
+    ? cleanStr(detailsRaw.note, LIMITS.noteMax)
+    : typeof body.note === 'string'
+    ? cleanStr(body.note, LIMITS.noteMax)
+    : order.note;
+
+  if (detailsRaw) {
+    const details: StoredStatusDetails = {
+      updatedBy: session.name,
+      updatedByRole: session.role,
+      updatedAt: now,
+    };
+    const entry: StoredHistoryEntry = {
+      id: `h_${crypto.randomBytes(5).toString('hex')}`,
+      st: nextSt,
+      previousAmt,
+      updatedBy: session.name,
+      updatedByRole: session.role,
+      updatedAt: now,
+    };
+
+    if (nextSt === 'delivered') {
+      const subType =
+        detailsRaw.subType === 'amount_changed' ? 'amount_changed' : 'normal';
+      details.subType = subType;
+      entry.subType = subType;
+      if (subType === 'amount_changed') {
+        const rawNew = Number(detailsRaw.newAmount);
+        if (!Number.isFinite(rawNew) || rawNew < 0 || rawNew > LIMITS.amtMax) {
+          return { ok: false, error: 'يرجى إدخال مبلغ الوصل الجديد بشكل صحيح.' };
+        }
+        const newAmt = Math.round(rawNew);
+        if (order.originalAmt === undefined) order.originalAmt = previousAmt;
+        order.amt = newAmt;
+        details.newAmount = newAmt;
+        entry.amt = newAmt;
+      } else {
+        entry.amt = order.amt;
+      }
+    } else if (nextSt === 'postponed') {
+      const reason = cleanStr(detailsRaw.reason, LIMITS.reasonMax);
+      if (!reason || !POSTPONED_REASONS.has(reason)) {
+        return { ok: false, error: 'يرجى اختيار سبب التأجيل.' };
+      }
+      details.reason = reason;
+      entry.reason = reason;
+    } else if (nextSt === 'returned') {
+      const reason = cleanStr(detailsRaw.reason, LIMITS.reasonMax);
+      if (!reason || !RETURNED_REASONS.has(reason)) {
+        return { ok: false, error: 'يرجى اختيار سبب الراجع.' };
+      }
+      details.reason = reason;
+      entry.reason = reason;
+    } else if (nextSt === 'cancelled') {
+      const reason = cleanStr(detailsRaw.reason, LIMITS.reasonMax);
+      if (!reason || !CANCELLED_REASONS.has(reason)) {
+        return { ok: false, error: 'يرجى اختيار سبب الإلغاء.' };
+      }
+      details.reason = reason;
+      entry.reason = reason;
+    } else if (nextSt === 'partial') {
+      const pieces = Math.round(Number(detailsRaw.returnedPieces));
+      if (!Number.isFinite(pieces) || pieces < 1 || pieces > LIMITS.piecesMax) {
+        return { ok: false, error: 'يرجى إدخال عدد القطع الراجعة (1 فأكثر).' };
+      }
+      const receiptRaw =
+        detailsRaw.newAmount !== undefined ? Number(detailsRaw.newAmount) : order.amt;
+      if (!Number.isFinite(receiptRaw) || receiptRaw < 0 || receiptRaw > LIMITS.amtMax) {
+        return { ok: false, error: 'يرجى إدخال مبلغ الوصل بشكل صحيح.' };
+      }
+      const receiptAmt = Math.round(receiptRaw);
+      if (receiptAmt !== previousAmt && order.originalAmt === undefined) {
+        order.originalAmt = previousAmt;
+      }
+      order.amt = receiptAmt;
+      details.newAmount = receiptAmt;
+      details.returnedPieces = pieces;
+      entry.amt = receiptAmt;
+      entry.returnedPieces = pieces;
+    } else if (nextSt === 'returned_paid') {
+      const reason = cleanStr(detailsRaw.reason, LIMITS.reasonMax);
+      if (!reason || !RETURNED_REASONS.has(reason)) {
+        return { ok: false, error: 'يرجى اختيار سبب الراجع.' };
+      }
+      const rawCollected = Number(detailsRaw.collectedAmount);
+      if (
+        detailsRaw.collectedAmount === undefined ||
+        detailsRaw.collectedAmount === '' ||
+        !Number.isFinite(rawCollected) ||
+        rawCollected < 0 ||
+        rawCollected > LIMITS.amtMax
+      ) {
+        return { ok: false, error: 'يرجى إدخال المبلغ المستلم من الزبون.' };
+      }
+      const collected = Math.round(rawCollected);
+      details.reason = reason;
+      details.collectedAmount = collected;
+      entry.reason = reason;
+      entry.collectedAmount = collected;
+    } else if (nextSt === 'transferred') {
+      const transferTo = cleanStr(detailsRaw.transferTo, LIMITS.transferToMax);
+      if (!transferTo) {
+        return { ok: false, error: 'يرجى كتابة تفاصيل التحويل أو الجهة المحوّل إليها.' };
+      }
+      details.transferTo = transferTo;
+      entry.transferTo = transferTo;
+    }
+
+    if (statusNote) {
+      details.note = statusNote;
+      entry.note = statusNote;
+      order.note = statusNote;
+    }
+    order.st = nextSt;
+    order.statusDetails = details;
+    order.history = [entry, ...(Array.isArray(order.history) ? order.history : [])].slice(0, 50);
+  } else {
+    const prevSt = order.st;
+    order.st = nextSt;
+    if (body.amt !== undefined) {
+      const nextAmt = clampNum(body.amt, 0, LIMITS.amtMax);
+      if (nextAmt !== previousAmt && order.originalAmt === undefined) {
+        order.originalAmt = previousAmt;
+      }
+      order.amt = nextAmt;
+    }
+    if (typeof body.note === 'string') {
+      order.note = cleanStr(body.note, LIMITS.noteMax);
+    }
+    if (nextSt !== prevSt) {
+      const entry: StoredHistoryEntry = {
+        id: `h_${crypto.randomBytes(5).toString('hex')}`,
+        st: nextSt,
+        previousAmt,
+        amt: order.amt,
+        note: order.note || undefined,
+        updatedBy: session.name,
+        updatedByRole: session.role,
+        updatedAt: now,
+      };
+      order.history = [entry, ...(Array.isArray(order.history) ? order.history : [])].slice(0, 50);
+    }
+  }
+
+  order.updatedAt = now;
+  return { ok: true };
 }
 
 const app = express();
@@ -493,11 +751,13 @@ app.get('/api/data', requireAuth, (req: AuthRequest, res) => {
   if (s.role === 'manager') {
     const orders = [...store.orders].sort((a, b) => b.updatedAt - a.updatedAt);
     const companies = [...store.companies].sort((a, b) => b.updatedAt - a.updatedAt);
+    const scanLogs = [...store.scanLogs].sort((a, b) => b.createdAt - a.createdAt).slice(0, 500);
     res.json({
       cfg: store.cfg,
       orders,
       couriers: store.couriers.map(sanitizeCourier),
       companies,
+      scanLogs,
       managerPasscodeManagedByEnv: Boolean(getEnvManagerPasscode()),
     });
     return;
@@ -511,6 +771,7 @@ app.get('/api/data', requireAuth, (req: AuthRequest, res) => {
     orders,
     couriers: [],
     companies: [],
+    scanLogs: [],
     managerPasscodeManagedByEnv: false,
   });
 });
@@ -705,61 +966,104 @@ app.post('/api/couriers/:id/settle', requireAuth, requireManager, (req, res) => 
 app.post('/api/orders/scan', requireAuth, (req: AuthRequest, res) => {
   const s = req.session!;
   const code = sanitizeCode(req.body?.code);
+  const rawSource = req.body?.source;
+  const source: 'camera' | 'scanner' | 'manual' =
+    rawSource === 'camera' || rawSource === 'scanner' ? rawSource : 'manual';
+
   if (!code) {
     res.status(400).json({ error: 'رقم الباركود غير صالح.' });
     return;
   }
 
   const now = Date.now();
-  const existing = store.orders.find((o) => o.code === code);
-  if (existing) {
-    if (s.role === 'courier') {
-      if (!existing.cid && !existing.settled) {
-        existing.cid = s.userId;
-        existing.rc = true;
-        existing.updatedAt = now;
-        saveStore();
-        res.json({ ok: true, action: 'claimed', msg: `تم استلام الطلب #${code}`, order: existing });
-        return;
-      }
-      if (existing.cid !== s.userId) {
-        res.json({ ok: false, action: 'other', msg: `الطلب #${code} مع مندوب آخر` });
-        return;
-      }
-      if (existing.rc === false) {
-        existing.rc = true;
-        existing.updatedAt = now;
-        saveStore();
-        res.json({ ok: true, action: 'received', msg: `تم مسح واستلام الطلب #${code}`, order: existing });
-        return;
-      }
-      res.json({ ok: false, action: 'duplicate', msg: `الطلب #${code} ممسوح مسبقاً` });
-      return;
-    }
+  const recordLog = (
+    action: StoredScanLog['action'],
+    ok: boolean,
+    msg: string
+  ) => {
+    const entry: StoredScanLog = {
+      id: `sl_${crypto.randomBytes(5).toString('hex')}`,
+      code,
+      action,
+      ok,
+      msg,
+      actorId: s.userId,
+      actorName: s.name,
+      actorRole: s.role,
+      source,
+      createdAt: now,
+    };
+    store.scanLogs = [entry, ...store.scanLogs].slice(0, 500);
+  };
 
-    res.json({ ok: false, action: 'duplicate', msg: `الطلب #${code} مسجّل مسبقاً` });
+  const existing = store.orders.find((o) => o.code === code);
+  if (!existing) {
+    const msg = 'الطلب غير موجود';
+    recordLog('not_found', false, msg);
+    saveStore();
+    res.json({ ok: false, action: 'not_found', msg });
     return;
   }
 
-  const order: StoredOrder = {
-    code,
-    st: 'deliver',
-    amt: 0,
-    fee: store.cfg.fee,
-    note: '',
-    cust: '',
-    phone: '',
-    addr: '',
-    cid: s.role === 'courier' ? s.userId : '',
-    rc: true,
-    xl: false,
-    settled: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-  store.orders.push(order);
+  if (s.role === 'courier') {
+    if (existing.cid && existing.cid !== s.userId) {
+      const msg = `الطلب #${code} مسجل لدى مندوب آخر ولا يمكن نقله تلقائياً`;
+      recordLog('other', false, msg);
+      saveStore();
+      res.json({ ok: false, action: 'other', msg });
+      return;
+    }
+    if (existing.settled) {
+      const msg = `الطلب #${code} مسوّى مسبقاً ولا يمكن إضافته`;
+      recordLog('settled', false, msg);
+      saveStore();
+      res.json({ ok: false, action: 'settled', msg });
+      return;
+    }
+    if (existing.cid === s.userId && existing.rc !== false) {
+      const msg = 'الطلب مضاف مسبقاً';
+      recordLog('duplicate', false, msg);
+      saveStore();
+      res.json({ ok: false, action: 'duplicate', msg, order: existing });
+      return;
+    }
+
+    const action: 'claimed' | 'received' = !existing.cid ? 'claimed' : 'received';
+    existing.cid = s.userId;
+    existing.rc = true;
+    existing.addedByScan = true;
+    existing.scannedBy = s.name;
+    existing.scannedById = s.userId;
+    existing.scannedAt = now;
+    existing.updatedAt = now;
+    const msg =
+      action === 'claimed'
+        ? `تمت إضافة الطلب #${code} بنجاح إلى قائمتك`
+        : `تم التحقق وإضافة الطلب #${code} إلى قائمتك`;
+    recordLog(action, true, msg);
+    saveStore();
+    res.json({ ok: true, action, msg, order: existing });
+    return;
+  }
+
+  // Manager scan: verify existing order without creating a blank order
+  if (existing.rc === false) {
+    existing.rc = true;
+    existing.addedByScan = true;
+    existing.scannedBy = s.name;
+    existing.scannedById = s.userId;
+    existing.scannedAt = now;
+    existing.updatedAt = now;
+    const msg = `تم التحقق من الطلب #${code} وتسجيل مسحه`;
+    recordLog('received', true, msg);
+    saveStore();
+    res.json({ ok: true, action: 'received', msg, order: existing });
+    return;
+  }
+  const msg = 'الطلب مضاف مسبقاً';
+  recordLog('duplicate', false, msg);
   saveStore();
-  res.status(201).json({ ok: true, action: 'created', msg: `تمت إضافة الطلب #${code}`, order });
+  res.json({ ok: false, action: 'duplicate', msg, order: existing });
 });
 
 app.post('/api/orders/import', requireAuth, requireManager, (req, res) => {
@@ -789,12 +1093,20 @@ app.post('/api/orders/import', requireAuth, requireManager, (req, res) => {
     const cidRaw = cleanStr(r?.cid, 64);
     const cid =
       cidRaw && store.couriers.some((c) => c.id === cidRaw) ? cidRaw : '';
+    const piecesVal =
+      r?.pieces !== undefined && r?.pieces !== ''
+        ? Math.round(clampNum(r.pieces, 0, LIMITS.piecesMax))
+        : undefined;
+    const productsVal = cleanStr(r?.products, LIMITS.productsMax);
+    const noteVal = cleanStr(r?.note, LIMITS.noteMax);
     store.orders.push({
       code,
       st: 'deliver',
       amt: clampNum(r?.amt, 0, LIMITS.amtMax),
       fee: clampNum(r?.fee ?? store.cfg.fee, 0, LIMITS.feeMax),
-      note: '',
+      ...(piecesVal && piecesVal > 0 ? { pieces: piecesVal } : {}),
+      ...(productsVal ? { products: productsVal } : {}),
+      note: noteVal,
       cust: cleanStr(r?.cust, LIMITS.custMax),
       phone: cleanStr(r?.phone, LIMITS.phoneMax),
       addr: cleanStr(r?.addr, LIMITS.addrMax),
@@ -830,36 +1142,26 @@ app.patch('/api/orders/:code', requireAuth, (req: AuthRequest, res) => {
       res.status(403).json({ error: 'تمت تسوية هذا الطلب ولا يمكن تعديله.' });
       return;
     }
-    if (typeof req.body?.st === 'string' && VALID_STATUSES.has(req.body.st)) {
-      order.st = req.body.st;
-    }
-    if (req.body?.amt !== undefined) {
-      order.amt = clampNum(req.body.amt, 0, LIMITS.amtMax);
-    }
-    if (typeof req.body?.note === 'string') {
-      order.note = cleanStr(req.body.note, LIMITS.noteMax);
-    }
     if (typeof req.body?.rc === 'boolean') {
       order.rc = req.body.rc;
     }
-    order.updatedAt = Date.now();
+    const result = applyDeliveryStatusUpdate(
+      order,
+      (req.body || {}) as Record<string, unknown>,
+      s
+    );
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
     saveStore();
     res.json({ order });
     return;
   }
 
-  // Manager can update all mutable fields
-  if (typeof req.body?.st === 'string' && VALID_STATUSES.has(req.body.st)) {
-    order.st = req.body.st;
-  }
-  if (req.body?.amt !== undefined) {
-    order.amt = clampNum(req.body.amt, 0, LIMITS.amtMax);
-  }
+  // Manager can update all mutable fields while preserving originalAmt & history
   if (req.body?.fee !== undefined) {
     order.fee = clampNum(req.body.fee, 0, LIMITS.feeMax);
-  }
-  if (typeof req.body?.note === 'string') {
-    order.note = cleanStr(req.body.note, LIMITS.noteMax);
   }
   if (typeof req.body?.cust === 'string') {
     order.cust = cleanStr(req.body.cust, LIMITS.custMax);
@@ -881,7 +1183,15 @@ app.patch('/api/orders/:code', requireAuth, (req: AuthRequest, res) => {
   if (typeof req.body?.settled === 'boolean') {
     order.settled = req.body.settled;
   }
-  order.updatedAt = Date.now();
+  const result = applyDeliveryStatusUpdate(
+    order,
+    (req.body || {}) as Record<string, unknown>,
+    s
+  );
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
   saveStore();
   res.json({ order });
 });

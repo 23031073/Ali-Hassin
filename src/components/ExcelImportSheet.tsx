@@ -21,6 +21,9 @@ interface ExcelImportSheetProps {
       code: string;
       amt: number;
       fee: number;
+      pieces?: number;
+      products?: string;
+      note?: string;
       cust: string;
       phone: string;
       addr: string;
@@ -35,6 +38,9 @@ const RX = {
   name: /اسم|زبون|عميل|مستلم|name|customer/i,
   phone: /هاتف|موبايل|جوال|phone|mobile|tel/i,
   addr: /عنوان|منطقة|محافظة|address|area|city/i,
+  pieces: /قطع|عدد|كمية|qty|quantity|pieces|count/i,
+  products: /منتج|بضاعة|تفاصيل|نوع|صنف|product|item|desc/i,
+  note: /ملاحظ|note|comment|remark/i,
 };
 
 export function ExcelImportSheet({
@@ -55,6 +61,9 @@ export function ExcelImportSheet({
   const [mapName, setMapName] = useState(-1);
   const [mapPhone, setMapPhone] = useState(-1);
   const [mapAddr, setMapAddr] = useState(-1);
+  const [mapPieces, setMapPieces] = useState(-1);
+  const [mapProducts, setMapProducts] = useState(-1);
+  const [mapNote, setMapNote] = useState(-1);
   const [info, setInfo] = useState('');
   const [err, setErr] = useState('');
   const [importing, setImporting] = useState(false);
@@ -112,6 +121,9 @@ export function ExcelImportSheet({
       setMapName(findCol(RX.name, -1));
       setMapPhone(findCol(RX.phone, -1));
       setMapAddr(findCol(RX.addr, -1));
+      setMapPieces(findCol(RX.pieces, -1));
+      setMapProducts(findCol(RX.products, -1));
+      setMapNote(findCol(RX.note, -1));
       setInfo(`تمت قراءة ${dataRows.length} طلب. تأكد من الأعمدة والمندوب ثم اضغط استيراد.`);
     } catch {
       setErr('تعذّرت قراءة الملف. تأكد من أنه بصيغة xlsx أو xls أو csv.');
@@ -128,6 +140,9 @@ export function ExcelImportSheet({
       code: string;
       amt: number;
       fee: number;
+      pieces?: number;
+      products?: string;
+      note?: string;
       cust: string;
       phone: string;
       addr: string;
@@ -138,10 +153,18 @@ export function ExcelImportSheet({
       const code = sanitizeCode(String(r[mapCode] ?? ''));
       if (!code || seen.has(code)) continue;
       seen.add(code);
+      const rawPieces = mapPieces >= 0 ? parseExcelAmount(r[mapPieces]) : 0;
       jobs.push({
         code,
         amt: mapAmt >= 0 ? parseExcelAmount(r[mapAmt]) : 0,
         fee: Math.min(FIELD_LIMITS.feeMax, cfg.fee || 0),
+        ...(rawPieces > 0 ? { pieces: Math.min(FIELD_LIMITS.piecesMax, rawPieces) } : {}),
+        ...(mapProducts >= 0
+          ? { products: String(r[mapProducts] ?? '').trim().slice(0, FIELD_LIMITS.productsMax) }
+          : {}),
+        ...(mapNote >= 0
+          ? { note: String(r[mapNote] ?? '').trim().slice(0, FIELD_LIMITS.noteMax) }
+          : {}),
         cust: mapName >= 0 ? String(r[mapName] ?? '').trim().slice(0, FIELD_LIMITS.custMax) : '',
         phone: mapPhone >= 0 ? String(r[mapPhone] ?? '').trim().slice(0, FIELD_LIMITS.phoneMax) : '',
         addr: mapAddr >= 0 ? String(r[mapAddr] ?? '').trim().slice(0, FIELD_LIMITS.addrMax) : '',
@@ -262,6 +285,9 @@ export function ExcelImportSheet({
             {renderSelect('عمود اسم الزبون', mapName, setMapName)}
             {renderSelect('عمود الهاتف', mapPhone, setMapPhone)}
             {renderSelect('عمود العنوان', mapAddr, setMapAddr)}
+            {renderSelect('عمود عدد القطع (اختياري)', mapPieces, setMapPieces)}
+            {renderSelect('عمود تفاصيل المنتجات (اختياري)', mapProducts, setMapProducts)}
+            {renderSelect('عمود الملاحظات (اختياري)', mapNote, setMapNote)}
 
             <button
               type="button"
